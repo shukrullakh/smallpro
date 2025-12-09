@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mood Tracker — Quick</title>
+<style>
+  :root{
+    --bg:#f6f7fb; --card:#ffffff; --muted:#6b7280; --accent:#374151;
+    --ok: #10b981; --danger:#ef4444;
+  }
+  *{box-sizing:border-box;font-family:Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;}
+  body{margin:0;background:var(--bg);color:var(--accent);padding:20px;}
+  .container{max-width:900px;margin:0 auto;}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;}
+  h1{font-size:20px;margin:0;}
+  .card{background:var(--card);border-radius:12px;padding:14px;box-shadow:0 6px 18px rgba(15,23,42,0.06);margin-bottom:14px;}
+  .moods{display:flex;gap:8px;flex-wrap:wrap;}
+  .mood-btn{border:1px solid #e6e9ef;padding:10px 14px;border-radius:10px;cursor:pointer;font-size:18px;display:flex;gap:8px;align-items:center;}
+  .mood-btn:hover{transform:translateY(-2px);box-shadow:0 6px 12px rgba(15,23,42,0.06);}
+  .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .small{font-size:13px;color:var(--muted);}
+  .periods{display:flex;gap:6px;}
+  .periods button{padding:8px 10px;border-radius:8px;border:1px solid #e6e9ef;background:#fff;cursor:pointer;}
+  .periods button.active{background:#111827;color:#fff;border-color:transparent;}
+  .chart-row{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:12px;}
+  .chart{flex:1;min-width:240px;}
+  .stats{width:220px;}
+  .bar{height:14px;background:#e6e9ef;border-radius:999px;overflow:hidden;margin:8px 0;}
+  .bar > i{display:block;height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#7c3aed);border-radius:999px;}
+  ul.list{list-style:none;padding:0;margin:0;max-height:220px;overflow:auto;}
+  ul.list li{display:flex;justify-content:space-between;padding:8px 6px;border-bottom:1px dashed #f1f5f9;font-size:14px;}
+  .muted{color:var(--muted);font-size:13px;}
+  .top-row{display:flex;align-items:center;gap:10px;justify-content:space-between;}
+  .controls input[type="date"]{padding:6px;border-radius:8px;border:1px solid #e6e9ef;}
+  .clear-btn{background:#fff;border:1px solid #f1f5f9;padding:8px 10px;border-radius:8px;cursor:pointer;}
+  .footer-note{font-size:13px;color:var(--muted);margin-top:10px;}
+  @media (max-width:720px){ .chart-row{flex-direction:column;} .stats{width:100%} }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Mood Tracker — tez va oddiy</h1>
+    <div class="small">Saqlandi: <span id="entry-count">0</span></div>
+  </header>
+
+  <div class="card">
+    <div class="small">Bugungi kayfiyatni tanlang (mood) — yana izoh qoldirishingiz mumkin:</div>
+    <div style="height:8px"></div>
+    <div class="moods" id="moodButtons">
+      <!-- JS inject buttons -->
+    </div>
+
+    <div style="height:10px"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+      <input id="note" placeholder="Qisqa izoh (ixtiyoriy)" style="flex:1;padding:10px;border-radius:10px;border:1px solid #e6e9ef;">
+      <input type="date" id="dateInput" style="padding:10px;border-radius:10px;border:1px solid #e6e9ef;">
+      <button id="addBtn" class="mood-btn">Saqlash ✅</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="top-row">
+      <div class="controls">
+        <div class="periods" role="tablist">
+          <button data-period="daily" class="active">Kunlik</button>
+          <button data-period="weekly">Haftalik</button>
+          <button data-period="monthly">Oylik</button>
+          <button data-period="yearly">Yillik</button>
+          <button data-period="alltime">All-time</button>
+        </div>
+        <div style="width:8px"></div>
+        <div class="small muted">Oraliq boshlanish sanasini o‘zgartirish:</div>
+        <input type="date" id="anchorDate">
+        <button id="refresh" class="clear-btn">Yangila</button>
+      </div>
+      <div class="small muted">Umumiy: <strong id="totalInPeriod">0</strong></div>
+    </div>
+
+    <div class="chart-row">
+      <div class="chart">
+        <svg id="svgChart" width="100%" height="220" viewBox="0 0 600 220" preserveAspectRatio="none" style="background:#fbfdff;border-radius:8px;border:1px solid #eef2ff"></svg>
+      </div>
+      <div class="stats">
+        <div class="small muted">Moods (tanlovlar)</div>
+        <div id="bars"></div>
+        <div style="height:8px"></div>
+        <div class="small muted">So‘nggi yozuvlar</div>
+        <ul class="list" id="entryList"></ul>
+      </div>
+    </div>
+
+    <div class="footer-note">Qaydlar brauzeringizda saqlanadi. GitHub/Portable qilish uchun faylni .html sifatida saqlab oling.</div>
+  </div>
+
+  <div style="text-align:center;color:var(--muted);font-size:13px;margin-top:8px;">Made quick • Edit as you like</div>
+</div>
+
+<script>
+/* --- Data model and helpers --- */
+const MOODS = [
+  {key:'very_happy', label:'Juda yaxshi', emoji:'😄', color:'#34d399'},
+  {key:'happy', label:'Yaxshi', emoji:'🙂', color:'#60a5fa'},
+  {key:'neutral', label:'Normal', emoji:'😐', color:'#9ca3af'},
+  {key:'sad', label:'Yomon', emoji:'😕', color:'#f59e0b'},
+  {key:'very_sad', label:'Juda yomon', emoji:'😢', color:'#f87171'}
+];
+
+const STORAGE_KEY = 'mood-tracker-entries-v1';
+function loadEntries(){ try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]') }catch(e){return[]} }
+function saveEntries(arr){ localStorage.setItem(STORAGE_KEY, JSON.stringify(arr)); updateEntryCount(); }
+
+function addEntry({date, mood, note}) {
+  const entries = loadEntries();
+  entries.push({id:Date.now(), date: date, mood: mood, note: (note||'')});
+  saveEntries(entries);
+}
+
+function deleteEntry(id){
+  let arr = loadEntries();
+  arr = arr.filter(e=>e.id!==id);
+  saveEntries(arr);
+}
+
+/* --- Date range utilities --- */
+function startOfDay(d){ const x = new Date(d); x.setHours(0,0,0,0); return x; }
+function endOfDay(d){ const x = new Date(d); x.setHours(23,59,59,999); return x; }
+
+function getRangeForPeriod(period, anchorDateStr){
+  const anchor = anchorDateStr ? new Date(anchorDateStr) : new Date();
+  const a = startOfDay(anchor);
+  let from, to;
+  if(period==='daily'){
+    from = startOfDay(a);
+    to = endOfDay(a);
+  } else if(period==='weekly'){
+    // iso week starting Monday
+    const day = a.getDay(); // 0 Sun..6 Sat
+    const diffToMon = (day + 6) % 7; // Mon=0
+    from = startOfDay(new Date(a.getTime() - diffToMon*24*3600*1000));
+    to = endOfDay(new Date(from.getTime() + 6*24*3600*1000));
+  } else if(period==='monthly'){
+    from = new Date(a.getFullYear(), a.getMonth(), 1);
+    to = new Date(a.getFullYear(), a.getMonth()+1, 0); // last day
+    from = startOfDay(from); to = endOfDay(to);
+  } else if(period==='yearly'){
+    from = new Date(a.getFullYear(), 0, 1); to = new Date(a.getFullYear(), 11, 31);
+    from = startOfDay(from); to = endOfDay(to);
+  } else { // alltime
+    from = new Date(0);
+    to = new Date(8640000000000000); // far future
+  }
+  return {from, to};
+}
+
+function entriesInRange(entries, from, to){
+  return entries.filter(e => {
+    const t = new Date(e.date).getTime();
+    return t>=from.getTime() && t<=to.getTime();
+  }).sort((a,b)=>b.date.localeCompare(a.date));
+}
+
+/* --- UI Rendering --- */
+const moodButtonsEl = document.getElementById('moodButtons');
+const dateInput = document.getElementById('dateInput');
+const anchorDate = document.getElementById('anchorDate');
+
+function renderMoodButtons(){
+  moodButtonsEl.innerHTML = '';
+  MOODS.forEach(m=>{
+    const btn = document.createElement('button');
+    btn.className = 'mood-btn';
+    btn.innerHTML = `${m.emoji} <strong style="margin-left:6px">${m.label}</strong>`;
+    btn.addEventListener('click', ()=> {
+      const d = dateInput.value || (new Date()).toISOString().slice(0,10);
+      const note = document.getElementById('note').value.trim();
+      addEntry({date: d, mood: m.key, note});
+      document.getElementById('note').value = '';
+      renderAll();
+    });
+    moodButtonsEl.appendChild(btn);
+  });
+}
+
+function computeCounts(entries){
+  const counts = {};
+  MOODS.forEach(m=>counts[m.key]=0);
+  entries.forEach(e=>{ if(counts.hasOwnProperty(e.mood)) counts[e.mood]++ });
+  return counts;
+}
+
+function updateEntryCount(){ document.getElementById('entry-count').textContent = loadEntries().length; }
+
+function renderBars(counts, total){
+  const bars = document.getElementById('bars');
+  bars.innerHTML = '';
+  MOODS.forEach(m=>{
+    const cnt = counts[m.key] || 0;
+    const pct = total? Math.round(cnt/total*100) : 0;
+    const row = document.createElement('div');
+    row.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="display:flex;gap:8px;align-items:center">
+          <div style="width:28px;height:28px;border-radius:8px;background:${m.color};display:flex;align-items:center;justify-content:center;font-size:16px">${m.emoji}</div>
+          <div style="font-size:14px">${m.label}</div>
+        </div>
+        <div style="min-width:40px;text-align:right"><strong>${cnt}</strong> <span class="muted" style="font-size:12px">(${pct}%)</span></div>
+      </div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+    `;
+    bars.appendChild(row);
+  })
+}
+
+function renderSVGChart(counts){
+  const svg = document.getElementById('svgChart');
+  // simple stacked bar across width by mood proportion
+  const total = Object.values(counts).reduce((s,v)=>s+v,0);
+  const w = 600, h = 220;
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.innerHTML = '';
+  if(total===0){
+    svg.innerHTML = `<text x="${w/2}" y="${h/2}" text-anchor="middle" fill="#94a3b8" font-size="14">Hech qanday yozuv yo'q. Mood saqlang :)</text>`;
+    return;
+  }
+  // draw horizontal segments
+  let x=20, y=40, barW = w-40, barH=40;
+  let cur = x;
+  MOODS.forEach((m, i) => {
+    const cnt = counts[m.key]||0;
+    if(cnt===0) return;
+    const segW = Math.max(2, Math.round(barW * (cnt/total)));
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', cur);
+    rect.setAttribute('y', y);
+    rect.setAttribute('width', segW);
+    rect.setAttribute('height', barH);
+    rect.setAttribute('rx', 8);
+    rect.setAttribute('fill', m.color);
+    rect.setAttribute('opacity', 0.95);
+    svg.appendChild(rect);
+
+    const txt = document.createElementNS('http://www.w3.org/2000/svg','text');
+    txt.setAttribute('x', cur + Math.min(segW-6, 10));
+    txt.setAttribute('y', y + barH/2 + 6);
+    txt.setAttribute('fill', '#ffffff');
+    txt.setAttribute('font-size', 12);
+    txt.textContent = `${m.emoji} ${m.label} (${cnt})`;
+    svg.appendChild(txt);
+
+    cur += segW;
+  });
+
+  // small legend below
+  let lx = 20, ly = y + barH + 32;
+  MOODS.forEach(m=>{
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    const r = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    r.setAttribute('x', lx); r.setAttribute('y', ly-12); r.setAttribute('width', 14); r.setAttribute('height', 14);
+    r.setAttribute('fill', m.color); r.setAttribute('rx',4);
+    const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t.setAttribute('x', lx + 20); t.setAttribute('y', ly); t.setAttribute('font-size',12); t.setAttribute('fill','#374151');
+    t.textContent = `${m.emoji} ${m.label}`;
+    svg.appendChild(r); svg.appendChild(t);
+    lx += 140;
+  });
+}
+
+/* render list */
+function renderList(entries){
+  const ul = document.getElementById('entryList');
+  ul.innerHTML = '';
+  if(entries.length===0){ ul.innerHTML = '<li class="muted">Bu oraliqda yozuv yo‘q</li>'; return; }
+  entries.slice(0,100).forEach(e=>{
+    const li = document.createElement('li');
+    const mood = MOODS.find(m=>m.key===e.mood) || MOODS[2];
+    const left = document.createElement('div');
+    left.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><div style="width:34px;height:34px;border-radius:8px;background:${mood.color};display:flex;align-items:center;justify-content:center">${mood.emoji}</div>
+                      <div><div style="font-size:13px">${mood.label}</div><div class="muted" style="font-size:12px">${(new Date(e.date)).toLocaleDateString()}</div></div></div>`;
+    const right = document.createElement('div');
+    right.style.textAlign='right';
+    right.innerHTML = `<div style="font-size:13px">${e.note? e.note: '<span class="muted">—</span>'}</div>
+                       <div style="margin-top:6px"><button data-id="${e.id}" style="padding:6px;border-radius:8px;border:1px solid #f1f5f9;background:#fff;cursor:pointer">O‘chirish</button></div>`;
+    li.appendChild(left);
+    li.appendChild(right);
+    ul.appendChild(li);
+  });
+  // attach delete handlers
+  ul.querySelectorAll('button').forEach(b=>{
+    b.addEventListener('click', (ev)=>{
+      const id = Number(ev.currentTarget.getAttribute('data-id'));
+      if(confirm('Rostan ham o‘chirmoqchimisiz?')){ deleteEntry(id); renderAll(); }
+    });
+  });
+}
+
+/* --- Main render --- */
+function renderAll(){
+  const period = document.querySelector('.periods button.active').dataset.period;
+  const anchor = document.getElementById('anchorDate').value;
+  const {from, to} = getRangeForPeriod(period, anchor);
+  const all = loadEntries();
+  const inRange = entriesInRange(all, from, to);
+  const counts = computeCounts(inRange);
+  const total = inRange.length;
+  renderBars(counts, total);
+  renderSVGChart(counts);
+  renderList(inRange);
+  document.getElementById('totalInPeriod').textContent = total;
+}
+
+/* --- init --- */
+(function init(){
+  renderMoodButtons();
+  updateEntryCount();
+  // set default date inputs
+  const today = (new Date()).toISOString().slice(0,10);
+  dateInput.value = today;
+  anchorDate.value = today;
+
+  // period buttons
+  document.querySelectorAll('.periods button').forEach(b=>{
+    b.addEventListener('click', (ev)=>{
+      document.querySelectorAll('.periods button').forEach(x=>x.classList.remove('active'));
+      ev.currentTarget.classList.add('active');
+      renderAll();
+    });
+  });
+
+  document.getElementById('refresh').addEventListener('click', ()=> renderAll());
+
+  // add sample demo quick-add via addBtn (also available via mood buttons)
+  document.getElementById('addBtn').addEventListener('click', ()=>{
+    const note = document.getElementById('note').value.trim();
+    const d = dateInput.value || today;
+    // default neutral if user uses save button instead of mood btn
+    addEntry({date: d, mood: 'neutral', note});
+    document.getElementById('note').value = '';
+    renderAll();
+  });
+
+  // keyboard: Enter in note saves neutral
+  document.getElementById('note').addEventListener('keydown', (e)=>{
+    if(e.key==='Enter'){ e.preventDefault(); document.getElementById('addBtn').click(); }
+  });
+
+  // initial render
+  renderAll();
+})();
+</script>
+</body>
+</html>
