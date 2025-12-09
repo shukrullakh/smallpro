@@ -1,0 +1,2 @@
+# smallpro
+only html
